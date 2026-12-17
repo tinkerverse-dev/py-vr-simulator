@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "py-vr-simulator"
+version = "1.0.0"
+description = "VR optical pre-distortion, chromatic aberration, Madgwick IMU fusion, and ATW simulator"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Valentinus Marvel" }]
+dependencies = ["numpy>=1.26.0", "opencv-python-headless>=4.9.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

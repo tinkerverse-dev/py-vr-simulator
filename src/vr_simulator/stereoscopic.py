@@ -1,0 +1,109 @@
+"""
+Stereoscopic Dual-Camera Rig and Asymmetric Projection Frustums.
+Models human Interpupillary Distance (IPD) and binocular disparity.
+"""
+
+from dataclasses import dataclass
+from typing import Tuple
+import numpy as np
+
+from .sensor_fusion import Quaternion
+
+
+@dataclass
+class StereoRig:
+    """
+    Virtual Reality Head-Mounted Display (HMD) stereoscopic camera rig.
+    """
+    ipd_meters: float = 0.064        # 64 mm default IPD
+    fov_degrees: float = 90.0        # 90 degrees diagonal field of view
+    eye_relief_meters: float = 0.035 # 35 mm lens-to-screen distance
+    aspect_ratio: float = 1.0        # per-eye viewport aspect ratio (square)
+
+    def get_eye_offset(self, eye: str = "left") -> np.ndarray:
+        """
+        Returns 3D translation vector for specified eye in head-local coordinates.
+        """
+        half_ipd = self.ipd_meters / 2.0
+        if eye.lower() == "left":
+            return np.array([-half_ipd, 0.0, 0.0], dtype=np.float64)
+        elif eye.lower() == "right":
+            return np.array([half_ipd, 0.0, 0.0], dtype=np.float64)
+        else:
+            raise ValueError(f"Invalid eye '{eye}': expected 'left' or 'right'")
+
+    def get_asymmetric_frustum(
+        self,
+        eye: str = "left",
+        z_near: float = 0.05,
+        z_far: float = 100.0
+    ) -> Tuple[float, float, float, float]:
+        """
+        Calculates asymmetric view frustum (left, right, bottom, top) at near plane.
+        Accounts for nasal/temporal visual field asymmetry.
+        """
+        half_fov_rad = np.deg2rad(self.fov_degrees / 2.0)
+        top = z_near * np.tan(half_fov_rad)
+        bottom = -top
+
+        # Nasal shift: inner field is slightly narrower than outer field
+        nasal_ratio = 0.45
+        temporal_ratio = 0.55
+        full_width = 2.0 * top * self.aspect_ratio
+
+        if eye.lower() == "left":
+            # Left eye: right is nasal, left is temporal
+            left = -full_width * temporal_ratio
+            right = full_width * nasal_ratio
+        else:
+            # Right eye: left is nasal, right is temporal
+            left = -full_width * nasal_ratio
+            right = full_width * temporal_ratio
+
+        return left, right, bottom, top
+
+    def get_projection_matrix(
+        self,
+        eye: str = "left",
+        z_near: float = 0.05,
+        z_far: float = 100.0
+    ) -> np.ndarray:
+        """
+        Builds standard 4x4 OpenGL-style perspective projection matrix for given eye.
+        """
+        left, right, bottom, top = self.get_asymmetric_frustum(eye, z_near, z_far)
+
+        M = np.zeros((4, 4), dtype=np.float64)
+        M[0, 0] = (2.0 * z_near) / (right - left)
+        M[0, 2] = (right + left) / (right - left)
+        M[1, 1] = (2.0 * z_near) / (top - bottom)
+        M[1, 2] = (top + bottom) / (top - bottom)
+        M[2, 2] = -(z_far + z_near) / (z_far - z_near)
+        M[2, 3] = -(2.0 * z_far * z_near) / (z_far - z_near)
+        M[3, 2] = -1.0
+
+        return M
+
+    def get_view_matrix(
+        self,
+        eye: str,
+        head_orientation: Quaternion,
+        head_position: np.ndarray = None
+    ) -> np.ndarray:
+        """
+        Computes 4x4 View matrix combining head 6-DOF pose with stereoscopic eye offset.
+        """
+        if head_position is None:
+            head_position = np.zeros(3, dtype=np.float64)
+
+        R = head_orientation.to_rotation_matrix()
+        eye_offset_local = self.get_eye_offset(eye)
+        eye_pos_world = head_position + R @ eye_offset_local
+
+        # View matrix is inverse of camera transform: [R.T | -R.T @ eye_pos]
+        V = np.eye(4, dtype=np.float64)
+        V[:3, :3] = R.T
+        V[:3, 3] = -R.T @ eye_pos_world
+
+        return V
+
