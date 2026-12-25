@@ -3,8 +3,11 @@ Stereoscopic Dual-Camera Rig and Asymmetric Projection Frustums.
 Models human Interpupillary Distance (IPD) and binocular disparity.
 """
 
+from __future__ import annotations
+
+import math
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 import numpy as np
 
 from .sensor_fusion import Quaternion
@@ -15,19 +18,28 @@ class StereoRig:
     """
     Virtual Reality Head-Mounted Display (HMD) stereoscopic camera rig.
     """
-    ipd_meters: float = 0.064        # 64 mm default IPD
-    fov_degrees: float = 90.0        # 90 degrees diagonal field of view
-    eye_relief_meters: float = 0.035 # 35 mm lens-to-screen distance
-    aspect_ratio: float = 1.0        # per-eye viewport aspect ratio (square)
+    ipd_meters: float = 0.064
+    fov_degrees: float = 90.0
+    eye_relief_meters: float = 0.035
+    aspect_ratio: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.ipd_meters) or self.ipd_meters < 0.0:
+            raise ValueError("ipd_meters must be finite and non-negative")
+        if not math.isfinite(self.fov_degrees) or not (0.0 < self.fov_degrees < 180.0):
+            raise ValueError("fov_degrees must be strictly between 0 and 180")
+        if not math.isfinite(self.aspect_ratio) or self.aspect_ratio <= 0.0:
+            raise ValueError("aspect_ratio must be finite and positive")
 
     def get_eye_offset(self, eye: str = "left") -> np.ndarray:
         """
         Returns 3D translation vector for specified eye in head-local coordinates.
         """
         half_ipd = self.ipd_meters / 2.0
-        if eye.lower() == "left":
+        eye_lower = eye.lower()
+        if eye_lower == "left":
             return np.array([-half_ipd, 0.0, 0.0], dtype=np.float64)
-        elif eye.lower() == "right":
+        elif eye_lower == "right":
             return np.array([half_ipd, 0.0, 0.0], dtype=np.float64)
         else:
             raise ValueError(f"Invalid eye '{eye}': expected 'left' or 'right'")
@@ -36,37 +48,41 @@ class StereoRig:
         self,
         eye: str = "left",
         z_near: float = 0.05,
-        z_far: float = 100.0
+        z_far: float = 100.0,
     ) -> Tuple[float, float, float, float]:
         """
         Calculates asymmetric view frustum (left, right, bottom, top) at near plane.
         Accounts for nasal/temporal visual field asymmetry.
         """
+        if not (math.isfinite(z_near) and math.isfinite(z_far)) or z_near <= 0.0 or z_far <= z_near:
+            raise ValueError("Expected finite clipping planes with 0 < z_near < z_far")
+
+        eye_lower = eye.lower()
+        if eye_lower not in ("left", "right"):
+            raise ValueError(f"Invalid eye '{eye}': expected 'left' or 'right'")
+
         half_fov_rad = np.deg2rad(self.fov_degrees / 2.0)
         top = z_near * np.tan(half_fov_rad)
         bottom = -top
 
-        # Nasal shift: inner field is slightly narrower than outer field
         nasal_ratio = 0.45
         temporal_ratio = 0.55
         full_width = 2.0 * top * self.aspect_ratio
 
-        if eye.lower() == "left":
-            # Left eye: right is nasal, left is temporal
+        if eye_lower == "left":
             left = -full_width * temporal_ratio
             right = full_width * nasal_ratio
         else:
-            # Right eye: left is nasal, right is temporal
             left = -full_width * nasal_ratio
             right = full_width * temporal_ratio
 
-        return left, right, bottom, top
+        return float(left), float(right), float(bottom), float(top)
 
     def get_projection_matrix(
         self,
         eye: str = "left",
         z_near: float = 0.05,
-        z_far: float = 100.0
+        z_far: float = 100.0,
     ) -> np.ndarray:
         """
         Builds standard 4x4 OpenGL-style perspective projection matrix for given eye.
@@ -88,7 +104,7 @@ class StereoRig:
         self,
         eye: str,
         head_orientation: Quaternion,
-        head_position: np.ndarray = None
+        head_position: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """
         Computes 4x4 View matrix combining head 6-DOF pose with stereoscopic eye offset.
@@ -100,10 +116,8 @@ class StereoRig:
         eye_offset_local = self.get_eye_offset(eye)
         eye_pos_world = head_position + R @ eye_offset_local
 
-        # View matrix is inverse of camera transform: [R.T | -R.T @ eye_pos]
         V = np.eye(4, dtype=np.float64)
         V[:3, :3] = R.T
         V[:3, 3] = -R.T @ eye_pos_world
 
         return V
-

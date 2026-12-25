@@ -3,6 +3,9 @@ Brown-Conrady Polynomial Barrel Distortion Model.
 Compensates for pincushion optical distortion introduced by VR Fresnel lenses.
 """
 
+from __future__ import annotations
+
+import math
 from typing import Tuple
 import numpy as np
 import cv2
@@ -15,6 +18,10 @@ class BrownConradyDistortion:
     """
 
     def __init__(self, k1: float = 0.22, k2: float = 0.24, scale: float = 0.85):
+        if not (math.isfinite(k1) and math.isfinite(k2) and math.isfinite(scale)):
+            raise ValueError("Distortion parameters k1, k2, and scale must be finite")
+        if scale <= 0.0:
+            raise ValueError("scale must be positive")
         self.k1 = k1
         self.k2 = k2
         self.scale = scale
@@ -32,14 +39,15 @@ class BrownConradyDistortion:
         width: int,
         height: int,
         center_x: float = 0.5,
-        center_y: float = 0.5
+        center_y: float = 0.5,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Generates dense 2D lookup tables (map_x, map_y) for cv2.remap warping.
         """
+        if width <= 0 or height <= 0:
+            raise ValueError("Viewport width and height must be positive")
         grid_y, grid_x = np.indices((height, width), dtype=np.float32)
 
-        # Normalize coordinates to [-1, 1] relative to lens optical center
         norm_x = (grid_x / float(width) - center_x) * 2.0 / self.scale
         norm_y = (grid_y / float(height) - center_y) * 2.0 / self.scale
 
@@ -49,7 +57,6 @@ class BrownConradyDistortion:
         distorted_x = norm_x * distortion_factor
         distorted_y = norm_y * distortion_factor
 
-        # Denormalize back to pixel coordinates
         map_x = ((distorted_x * self.scale / 2.0) + center_x) * float(width)
         map_y = ((distorted_y * self.scale / 2.0) + center_y) * float(height)
 
@@ -59,20 +66,23 @@ class BrownConradyDistortion:
         self,
         image: np.ndarray,
         center_x: float = 0.5,
-        center_y: float = 0.5
+        center_y: float = 0.5,
     ) -> np.ndarray:
         """
         Warps input image with radial barrel distortion.
         """
-        h, w = image.shape[:2]
+        arr = np.asarray(image)
+        if arr.size == 0 or arr.ndim < 2:
+            raise ValueError("Input image must be a non-empty 2D or 3D array")
+        h, w = arr.shape[:2]
         map_x, map_y = self.create_remap_tables(w, h, center_x, center_y)
         warped = cv2.remap(
-            image,
+            arr,
             map_x,
             map_y,
             interpolation=cv2.INTER_LINEAR,
             borderMode=cv2.BORDER_CONSTANT,
-            borderValue=(0, 0, 0)
+            borderValue=(0, 0, 0),
         )
         return warped
 
@@ -82,13 +92,16 @@ class BrownConradyDistortion:
         center_x: float = 0.5,
         center_y: float = 0.5,
         radius_ratio: float = 0.95,
-        softness: float = 0.15
+        softness: float = 0.15,
     ) -> np.ndarray:
         """
         Applies circular lens aperture vignette to simulate VR Fresnel lens boundary.
         Pixels outside radius_ratio are darkened with a smooth falloff.
         """
-        h, w = image.shape[:2]
+        arr = np.asarray(image)
+        if arr.size == 0 or arr.ndim < 2:
+            raise ValueError("Input image must be a non-empty 2D or 3D array")
+        h, w = arr.shape[:2]
         grid_y, grid_x = np.indices((h, w), dtype=np.float32)
 
         norm_x = (grid_x / float(w) - center_x) * 2.0
@@ -100,8 +113,7 @@ class BrownConradyDistortion:
 
         mask = np.clip((r_outer - r) / max(1e-5, (r_outer - r_inner)), 0.0, 1.0)
 
-        if len(image.shape) == 3:
+        if arr.ndim == 3:
             mask = mask[:, :, np.newaxis]
 
-        return (image.astype(np.float32) * mask).astype(np.uint8)
-
+        return (arr.astype(np.float32) * mask).astype(np.uint8)
