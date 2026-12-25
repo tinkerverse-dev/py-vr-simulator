@@ -63,7 +63,12 @@ class VrCompositor:
 
         if divider_thickness > 0:
             divider_x = w
-            color = 40 if sbs.ndim == 2 else (40, 40, 40)
+            if sbs.ndim == 2 or (sbs.ndim == 3 and sbs.shape[2] == 1):
+                color = 40
+            elif sbs.ndim == 3 and sbs.shape[2] == 4:
+                color = (40, 40, 40, 255)
+            else:
+                color = (40, 40, 40)
             cv2.line(sbs, (divider_x, 0), (divider_x, h), color, divider_thickness)
 
         return sbs
@@ -82,19 +87,20 @@ class VrCompositor:
         if left_eye_frame.shape != right_eye_frame.shape:
             raise ValueError(f"Frame dimension mismatch: left {left_eye_frame.shape} vs right {right_eye_frame.shape}")
 
-        if left_eye_frame.ndim == 2:
-            left_bgr = cv2.cvtColor(left_eye_frame, cv2.COLOR_GRAY2BGR)
-        elif left_eye_frame.shape[2] == 4:
-            left_bgr = cv2.cvtColor(left_eye_frame, cv2.COLOR_BGRA2BGR)
-        else:
-            left_bgr = left_eye_frame
+        def _to_bgr(frame: np.ndarray) -> np.ndarray:
+            arr = np.asarray(frame)
+            if arr.ndim == 2:
+                return cv2.cvtColor(arr, cv2.COLOR_GRAY2BGR)
+            if arr.ndim == 3 and arr.shape[2] == 1:
+                return cv2.cvtColor(arr[:, :, 0], cv2.COLOR_GRAY2BGR)
+            if arr.ndim == 3 and arr.shape[2] == 3:
+                return arr
+            if arr.ndim == 3 and arr.shape[2] == 4:
+                return cv2.cvtColor(arr, cv2.COLOR_BGRA2BGR)
+            raise ValueError(f"Unsupported frame shape for anaglyph compositing: {arr.shape}")
 
-        if right_eye_frame.ndim == 2:
-            right_bgr = cv2.cvtColor(right_eye_frame, cv2.COLOR_GRAY2BGR)
-        elif right_eye_frame.shape[2] == 4:
-            right_bgr = cv2.cvtColor(right_eye_frame, cv2.COLOR_BGRA2BGR)
-        else:
-            right_bgr = right_eye_frame
+        left_bgr = _to_bgr(left_eye_frame)
+        right_bgr = _to_bgr(right_eye_frame)
 
         r_chan = left_bgr[:, :, 2]
         g_chan = right_bgr[:, :, 1]

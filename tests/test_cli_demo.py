@@ -80,3 +80,16 @@ class TestVrCliAndHardening(unittest.TestCase):
         self.assertEqual(ana.shape, (32, 32, 3))
         with self.assertRaises(ValueError):
             comp.compose_sbs(bgra, bgra, divider_thickness=-1)
+
+    def test_compositor_single_channel_anaglyph_and_bgra_divider_alpha(self) -> None:
+        comp = VrCompositor()
+        gray_3d = np.full((32, 32, 1), 120, dtype=np.uint8)
+        ana_1ch = comp.compose_anaglyph(gray_3d, gray_3d)
+        self.assertEqual(ana_1ch.shape, (32, 32, 3))
+
+        with self.assertRaises(ValueError):
+            comp.compose_anaglyph(np.zeros((16, 16, 5), dtype=np.uint8), np.zeros((16, 16, 5), dtype=np.uint8))
+
+        bgra = np.full((32, 32, 4), 255, dtype=np.uint8)
+        sbs = comp.compose_sbs(bgra, bgra, apply_lens_distortion=False, divider_thickness=2)
+        self.assertEqual(int(sbs[16, 32, 3]), 255)
