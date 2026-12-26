@@ -1,5 +1,8 @@
 # py-vr-simulator
 
+[![CI](https://github.com/tinkerverse-dev/py-vr-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/py-vr-simulator/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 An optical and sensor-fusion simulator for head-mounted VR displays built with Python, NumPy, and OpenCV.
 
 The package models the full display and tracking math of a head-mounted display: 6-DOF synthetic IMU streams, Madgwick gradient-descent quaternion fusion, geodesic quaternion SLERP, asymmetric dual-eye stereoscopic frustums (64 mm IPD), late-latching Asynchronous Timewarp (ATW) rotational homography reprojection, Brown-Conrady radial barrel pre-distortion, per-channel RGB chromatic aberration compensation, optical lens vignette falloff, and Side-by-Side / Red-Cyan anaglyph compositing.
